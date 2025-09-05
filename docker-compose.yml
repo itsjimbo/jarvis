@@ -1,0 +1,101 @@
+services:
+
+#  ollama-webui:
+#    image: ghcr.io/open-webui/open-webui:${WEBUI_DOCKER_TAG-main}
+#    container_name: open-webui
+#    volumes:
+#      - open-webui:/app/backend/data
+#    ports:
+#      - ${OPEN_WEBUI_PORT-3000}:8080
+#    environment:
+#      - 'OLLAMA_BASE_URL=http://ollama:11434'
+#      - 'WEBUI_SECRET_KEY='
+#    extra_hosts:
+#      - host.docker.internal:host-gateway
+#    restart: unless-stopped
+
+
+
+  frontend:
+    env_file:
+      - frontend/.env
+    build:
+      context: frontend
+      dockerfile: Dockerfile
+    container_name: frontend
+    ports:
+      - "3000:3000"
+    expose:
+      - "3000"
+
+  sqlite-uploader:
+    build:
+      context: sqlite-uploader
+      dockerfile: Dockerfile
+    container_name: sqlite-uploader
+    ports:
+      - "3001:3001"
+    expose:
+      - "3001"
+
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: aegra
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d aegra"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Aegra Server
+  aegra:
+    build:
+      context: ./aegra
+      dockerfile: deployments/docker/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - SQLITE_ENDPOINT_URL=http://sqlite-uploader:3001
+      - OLLAMA_ENDPOINT_URL=http://host.docker.internal:11434
+      - DATABASE_URL=postgresql+asyncpg://user:password@postgres:5432/aegra
+      - AUTH_TYPE=noop
+      - DEBUG=true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./aegra/graphs:/app/graphs:ro
+      - ./aegra/src:/app/src:ro # for hot reload support of server
+      - ./aegra/auth.py:/app/auth.py:ro
+      - ./aegra/.env:/app/.env:ro
+      - ./aegra/alembic:/app/alembic:ro # for migrations
+    command: >
+      sh -c "
+        echo 'Running database migrations...' &&
+        alembic upgrade head &&
+        echo 'Starting Aegra server...' &&
+        uvicorn src.agent_server.main:app --host 0.0.0.0 --port 8000 --reload
+      "
+
+  # Redis (optional - for advanced queuing in future phases)
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    profiles:
+      - redis
+
+volumes:
+  postgres_data:
+  redis_data:
+  ollama_data:
+  open-webui:

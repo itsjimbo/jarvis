@@ -1,0 +1,7 @@
+{
+  "graphs": {
+     "agent": "./graphs/react_agent/graph.py:graph",
+     "weather_agent": "./graphs/weather_agent.py:graph",
+     "sql_viz_agent": "./graphs/sql_viz_agent/graph.py:graph"
+  }
+}
